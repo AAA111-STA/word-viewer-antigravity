@@ -208,8 +208,8 @@ export class WordViewerMcpClient {
     }
   }
 
-  private async fetchSidecarJson<T>(url: string): Promise<T> {
-    const resp = await this.sidecarFetch(url, { cache: 'no-store' });
+  private async fetchSidecarJson<T>(url: string, options?: RequestInit): Promise<T> {
+    const resp = await this.sidecarFetch(url, { cache: 'no-store', ...options });
     const data = (await resp.json()) as Record<string, unknown>;
     if (!resp.ok || data.ok === false) {
       throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${resp.status}`);
@@ -431,6 +431,93 @@ export class WordViewerMcpClient {
       return this.fetchSidecarJson(`/api/prefs?${q.toString()}`);
     }
     return this.callTool('app_save_preferences', patch);
+  }
+
+  async exportDocument(params: {
+    filePath?: string;
+    fileName?: string;
+    uploadedBase64?: string;
+    htmlContent?: string;
+    format: 'docx_copy' | 'md' | 'html' | 'pdf';
+    outputPath?: string;
+  }): Promise<{
+    ok: boolean;
+    outputPath?: string;
+    engine?: string;
+    fallback?: 'print';
+    error?: string;
+  }> {
+    if (this.isSidecar) {
+      const resp = await this.sidecarFetch('/api/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...params,
+          workspaces: this.getWorkspaceQueryParam(),
+        }),
+      });
+      return (await resp.json()) as {
+        ok: boolean;
+        outputPath?: string;
+        engine?: string;
+        fallback?: 'print';
+        error?: string;
+      };
+    }
+    if (!this.connected) {
+      throw new Error('当前未连接到 Antigravity 服务');
+    }
+    const res = await this.app.callServerTool({
+      name: 'app_export_document',
+      arguments: params,
+    });
+    return ((res?.structuredContent ?? { ok: false }) as unknown) as {
+      ok: boolean;
+      outputPath?: string;
+      engine?: string;
+      fallback?: 'print';
+      error?: string;
+    };
+  }
+
+  async exportReviewReport(params: {
+    filePath?: string;
+    fileName?: string;
+    uploadedBase64?: string;
+    format: 'docx' | 'md';
+    outputPath?: string;
+  }): Promise<{ ok: boolean; outputPath?: string; format?: string; error?: string }> {
+    if (this.isSidecar) {
+      return this.fetchSidecarJson('/api/export-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...params,
+          workspaces: this.getWorkspaceQueryParam(),
+        }),
+      });
+    }
+    return this.callTool('app_export_review_report', params);
+  }
+
+  async markdownToDocx(params: {
+    markdown: string;
+    outputPath?: string;
+    title?: string;
+    author?: string;
+    preset?: 'academic' | 'business' | 'minimal';
+  }): Promise<{ ok: boolean; outputPath: string; document?: DocSummary; recentFiles?: RecentFileEntry[] }> {
+    if (this.isSidecar) {
+      return this.fetchSidecarJson('/api/md-to-docx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...params,
+          workspaces: this.getWorkspaceQueryParam(),
+        }),
+      });
+    }
+    return this.callTool('app_markdown_to_docx', params);
   }
 
   async attachContextToNextMessage(

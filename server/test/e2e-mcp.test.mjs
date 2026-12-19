@@ -231,6 +231,78 @@ test('Word Viewer bundled MCP server E2E protocol, UI resource, chunking, browsi
         (e) => e.isDocx && e.name === 'sample-report.docx'
       )
     );
+
+    // 8. Verify Markdown + LaTeX math -> native OMML .docx generation
+    const generatedDocxPath = path.join(tmpDir, 'generated-paper.docx');
+    const mdToDocxRes = await client.callTool({
+      name: 'export_markdown_to_docx',
+      arguments: {
+        title: '公式与三线表测试',
+        preset: 'academic',
+        outputPath: generatedDocxPath,
+        markdown: [
+          '# 1. 模型定义',
+          '',
+          '预测值 $\\hat{y}_i$ 的均方根误差为：',
+          '',
+          '$$',
+          '\\mathrm{RMSE} = \\sqrt{\\frac{1}{N} \\sum_{i=1}^{N} (\\hat{y}_i - y_i)^2} \\tag{1}',
+          '$$',
+          '',
+          '| 方法 | RMSE |',
+          '| --- | --- |',
+          '| 基线 | 0.18 |',
+          '| 融合 | 0.10 |',
+        ].join('\n'),
+      },
+    });
+    assert.equal(mdToDocxRes.structuredContent?.mode, 'document');
+    const genZip = await JSZip.loadAsync(await fs.readFile(generatedDocxPath));
+    const genXml = await genZip.file('word/document.xml').async('string');
+    assert.ok(genXml.includes('<m:oMath>'), 'Generated .docx should contain native OMML <m:oMath>');
+    assert.ok(genXml.includes('<m:rad>'), 'Generated .docx should contain OMML <m:rad> for \\sqrt');
+    assert.ok(genXml.includes('<m:f>'), 'Generated .docx should contain OMML <m:f> for \\frac');
+    assert.ok(genXml.includes('<m:nary>'), 'Generated .docx should contain OMML <m:nary> for \\sum');
+    assert.ok(genXml.includes('<w:insideH w:val="none"/>'), 'Academic preset should use true three-line table');
+
+    // 9. Verify exporting existing .docx -> Markdown preserves math & table
+    const exportedMdPath = path.join(tmpDir, 'exported.md');
+    const exportMdRes = await client.callTool({
+      name: 'export_word_as',
+      arguments: {
+        filePath: generatedDocxPath,
+        format: 'md',
+        outputPath: exportedMdPath,
+      },
+    });
+    assert.equal(exportMdRes.structuredContent?.ok, true);
+    const exportedMd = await fs.readFile(exportedMdPath, 'utf-8');
+    assert.ok(exportedMd.includes('# 1. 模型定义'), 'Exported Markdown should keep headings');
+    assert.ok(exportedMd.includes('\\frac{1}{N}'), 'Exported Markdown should convert OMML back to LaTeX');
+    assert.ok(
+      /\|\s*\*{0,2}方法\*{0,2}\s*\|\s*\*{0,2}RMSE\*{0,2}\s*\|/.test(exportedMd),
+      `Exported Markdown should keep GFM tables, got:\n${exportedMd}`
+    );
+
+    // 10. Verify exporting review report (.md and .docx)
+    const reviewMdPath = path.join(tmpDir, 'review-report.md');
+    const reviewDocxPath = path.join(tmpDir, 'review-report.docx');
+    const revMdRes = await client.callTool({
+      name: 'export_word_review_report',
+      arguments: { filePath: samplePath, format: 'md', outputPath: reviewMdPath },
+    });
+    assert.equal(revMdRes.structuredContent?.ok, true);
+    const revMd = await fs.readFile(reviewMdPath, 'utf-8');
+    assert.ok(revMd.includes('请补充实验数据的误差分析'), 'Review report should include comments');
+    assert.ok(revMd.includes('全新的实时预览方案'), 'Review report should include tracked insertions');
+
+    const revDocxRes = await client.callTool({
+      name: 'export_word_review_report',
+      arguments: { filePath: samplePath, format: 'docx', outputPath: reviewDocxPath },
+    });
+    assert.equal(revDocxRes.structuredContent?.ok, true);
+    const revDocxStat = await fs.stat(reviewDocxPath);
+    assert.ok(revDocxStat.size > 1000, 'Review report .docx should be non-empty');
   } finally {
     await client.close();
     await fs.rm(tmpDir, { recursive: true, force: true });

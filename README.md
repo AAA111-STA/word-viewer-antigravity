@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AAA111-STA/word-viewer-antigravity/releases"><img src="https://img.shields.io/badge/version-1.0.1-2563eb?style=flat-square" alt="Version 1.0.1" /></a>
+  <a href="https://github.com/AAA111-STA/word-viewer-antigravity/releases"><img src="https://img.shields.io/badge/version-1.1.0-2563eb?style=flat-square" alt="Version 1.1.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A520-339933?style=flat-square" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Cross Platform" />
@@ -34,6 +34,11 @@
   - 支持顶部直接输入任意本机绝对路径、内置全盘符/文件夹浏览器（支持 Windows `C:\`、`F:\` 等盘符与 macOS/Linux 目录），以及直接**拖拽 / 上传 `.docx`** 离线查看。
 - **章节大纲、页内搜索、批注与修订审阅**：
   - 自动解析中英文 Word 标题大纲，支持目录跳转、关键词搜索高亮（`Ctrl+F`）以及批注与修订（插入/删除）审阅面板。
+- **Markdown / 对话一键生成规范 Word（`.docx`）**：
+  - 内置 `export_markdown_to_docx` 工具与界面「新建 / Markdown 转 Word」弹窗，自动将 Markdown 标题、表格、代码块及 LaTeX 公式（`$...$` / `$$...$$`）转换为 **Word 原生可编辑 OMML 公式**与**标准学术三线表**，生成后自动在右侧预览。
+- **全格式导出 & 审阅报告导出**：
+  - 顶部「导出」菜单支持将当前 `.docx` 导出为 **PDF**（自动检测本机 Word/WPS/LibreOffice 直出，或优雅回退到打印另存 PDF）、**另存 `.docx` 副本**、**Markdown（保留 LaTeX 公式与表格）**、**独立离线 HTML**；
+  - 一键将文档大纲、批注（Comments）与修订记录（Track Changes）打包导出为 **审阅报告（`.docx` / `.md`）**。
 - **零运行依赖开箱即用**：
   - 构建产物为单文件 MCP Server、单文件离线 MCP App 和静态 Sidecar 资源，终端用户无需 `npm install`。
 
@@ -43,7 +48,7 @@
 
 前置要求：电脑已安装 **Node.js ≥ 20**。
 
-1. 前往 [Releases](https://github.com/AAA111-STA/word-viewer-antigravity/releases) 下载最新的 `word-viewer-v1.0.1.zip` 并解压。
+1. 前往 [Releases](https://github.com/AAA111-STA/word-viewer-antigravity/releases) 下载最新的 `word-viewer-v1.1.0.zip` 并解压。
 2. 运行一键安装脚本：
    - **Windows（PowerShell）**：
      ```powershell
@@ -74,7 +79,7 @@ npm test
 # 3. 一键同步安装到本机 Antigravity 插件目录
 npm run install:local
 
-# 4. 生成可分发的 Release 压缩包 (release/word-viewer-v1.0.1.zip)
+# 4. 生成可分发的 Release 压缩包 (release/word-viewer-v1.1.0.zip)
 npm run package
 ```
 

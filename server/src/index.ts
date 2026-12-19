@@ -1,10 +1,19 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { parseDocxBuffer } from './docx-parser.js';
+import {
+  docxBufferToMarkdown,
+  exportDocxToPdfNative,
+  exportMarkdownFileToDocx,
+  exportReviewReportFile,
+  resolveExportOutputPath,
+  writeExportFile,
+} from './export-service.js';
 import {
   browseDirectory,
   computeFileFingerprint,
@@ -126,7 +135,7 @@ function getWorkspaceDirs(): string[] {
 const server = new McpServer(
   {
     name: 'word-viewer',
-    version: '1.0.0',
+    version: '1.1.0',
   },
   {
     capabilities: {
@@ -347,6 +356,238 @@ server.registerTool(
   }
 );
 
+// 4. Model + UI Tool: export_markdown_to_docx (Markdown + LaTeX math -> native .docx & live preview!)
+server.registerTool(
+  'export_markdown_to_docx',
+  {
+    title: 'Export Markdown to Word (.docx)',
+    description:
+      'Convert Markdown content (including headings, GFM tables, lists, blockquotes, code blocks, and LaTeX $...$ / $$...$$ math formulas) into a cleanly formatted native Microsoft Word (.docx) file with editable OMML equations and academic three-line tables, and immediately open it in Word Viewer.',
+    inputSchema: {
+      markdown: z
+        .string()
+        .min(1)
+        .describe('Markdown text to export to .docx. Supports LaTeX math ($...$ and $$...$$) and GFM tables.'),
+      outputPath: z
+        .string()
+        .optional()
+        .describe('Optional destination .docx file path. Defaults to workspace or Documents folder.'),
+      title: z
+        .string()
+        .optional()
+        .describe('Optional document title (inserted as centered H1 if markdown does not start with # ).'),
+      author: z.string().optional().describe('Optional document author metadata.'),
+      preset: z
+        .enum(['academic', 'business', 'minimal'])
+        .optional()
+        .describe('Style preset: "academic" (default, three-line tables + Times/Songti), "business", or "minimal".'),
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+      },
+    },
+  },
+  async (args) => {
+    try {
+      const workspaceDirs = getWorkspaceDirs();
+      const { outputPath } = await exportMarkdownFileToDocx({
+        markdown: args.markdown,
+        outputPath: args.outputPath,
+        title: args.title,
+        author: args.author,
+        preset: args.preset ?? 'academic',
+        fallbackDir: workspaceDirs[0],
+      });
+      const doc = await loadDocSummary(outputPath);
+      const [recentFiles, preferences] = await Promise.all([
+        stateStore.recordRecentFile(doc.filePath, doc.sizeBytes),
+        stateStore.getPreferences(),
+      ]);
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Successfully exported Markdown to Word (.docx):\n${formatDocSummaryForModel(doc)}`,
+          },
+        ],
+        structuredContent: {
+          mode: 'document',
+          document: doc,
+          forceRefresh: true,
+          refreshToken: Date.now(),
+          recentFiles,
+          preferences,
+        },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: `Failed to export Markdown to .docx: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        ],
+      };
+    }
+  }
+);
+
+// 5. Model Tool: export_word_review_report (Outline + Comments + Tracked Changes -> .md or .docx)
+server.registerTool(
+  'export_word_review_report',
+  {
+    title: 'Export Word Review Report',
+    description:
+      'Export a .docx file outline, metadata stats, comments, and tracked changes (insertions/deletions) into a standalone Markdown (.md) or Word (.docx) review report.',
+    inputSchema: {
+      filePath: z.string().describe('Path to the source .docx document.'),
+      format: z
+        .enum(['docx', 'md'])
+        .optional()
+        .describe('Output format: "docx" (default) or "md".'),
+      outputPath: z
+        .string()
+        .optional()
+        .describe('Optional output file path. Defaults to "<source>_审阅报告.<ext>" next to the source document.'),
+    },
+  },
+  async ({ filePath, format = 'docx', outputPath }) => {
+    try {
+      const { resolvedPath } = await validateDocxFile(filePath);
+      const sourceBuffer = await readFullDocxBuffer(resolvedPath);
+      const res = await exportReviewReportFile({
+        sourceBuffer,
+        sourceFilePath: resolvedPath,
+        sourceFileName: path.basename(resolvedPath),
+        format,
+        outputPath,
+        fallbackDir: getWorkspaceDirs()[0],
+      });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Exported review report (${format.toUpperCase()}) to: ${res.outputPath}`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          outputPath: res.outputPath,
+          format,
+        },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: `Failed to export review report: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        ],
+      };
+    }
+  }
+);
+
+// 6. Model Tool: export_word_as (Convert existing .docx -> .md / .pdf / .docx copy)
+server.registerTool(
+  'export_word_as',
+  {
+    title: 'Export Word Document As Format',
+    description:
+      'Export an existing .docx file to Markdown (.md with LaTeX math), PDF (.pdf via Office/LibreOffice if installed), or a timestamped .docx copy.',
+    inputSchema: {
+      filePath: z.string().describe('Path to the source .docx file.'),
+      format: z.enum(['md', 'pdf', 'docx_copy']).describe('Target export format.'),
+      outputPath: z.string().optional().describe('Optional destination file path.'),
+    },
+  },
+  async ({ filePath, format, outputPath }) => {
+    try {
+      const { resolvedPath } = await validateDocxFile(filePath);
+      const stem = path.basename(resolvedPath, path.extname(resolvedPath));
+
+      if (format === 'docx_copy') {
+        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: resolvedPath,
+          fallbackDir: getWorkspaceDirs()[0],
+          defaultStem: `${stem}_copy_${stamp}`,
+          ext: '.docx',
+        });
+        const buf = await readFullDocxBuffer(resolvedPath);
+        await writeExportFile(target, buf);
+        return {
+          content: [{ type: 'text', text: `Saved .docx copy to: ${target}` }],
+          structuredContent: { ok: true, outputPath: target, format },
+        };
+      }
+
+      if (format === 'md') {
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: resolvedPath,
+          fallbackDir: getWorkspaceDirs()[0],
+          defaultStem: stem,
+          ext: '.md',
+        });
+        const buf = await readFullDocxBuffer(resolvedPath);
+        const md = await docxBufferToMarkdown(buf);
+        await writeExportFile(target, md);
+        return {
+          content: [{ type: 'text', text: `Exported Markdown to: ${target}` }],
+          structuredContent: { ok: true, outputPath: target, format },
+        };
+      }
+
+      const targetPdf = resolveExportOutputPath({
+        requestedPath: outputPath,
+        sourceFilePath: resolvedPath,
+        fallbackDir: getWorkspaceDirs()[0],
+        defaultStem: stem,
+        ext: '.pdf',
+      });
+      const pdfRes = await exportDocxToPdfNative(resolvedPath, targetPdf);
+      if (!pdfRes.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: pdfRes.error || 'PDF export unavailable' }],
+          structuredContent: { ok: false, error: pdfRes.error, fallback: 'print' },
+        };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Exported PDF (${pdfRes.engine}) to: ${pdfRes.outputPath}`,
+          },
+        ],
+        structuredContent: {
+          ok: true,
+          outputPath: pdfRes.outputPath,
+          engine: pdfRes.engine,
+          format: 'pdf',
+        },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: `Export failed: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        ],
+      };
+    }
+  }
+);
+
 // =============================================================================
 // App-Only Tools (visibility: ["app"]) — called by the MCP App UI directly
 // =============================================================================
@@ -552,6 +793,249 @@ server.registerTool(
         preferences,
       },
     };
+  }
+);
+
+server.registerTool(
+  'app_export_document',
+  {
+    title: 'App: Export Current Word Document',
+    description: 'Export current Word document to docx_copy, md, html, or pdf from the viewer UI.',
+    inputSchema: {
+      filePath: z.string().optional(),
+      fileName: z.string().optional(),
+      uploadedBase64: z.string().optional(),
+      htmlContent: z.string().optional(),
+      format: z.enum(['docx_copy', 'md', 'html', 'pdf']),
+      outputPath: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ filePath, fileName, uploadedBase64, htmlContent, format, outputPath }) => {
+    try {
+      const workspaceDirs = getWorkspaceDirs();
+      let sourcePath: string | undefined;
+      let sourceBuf: Buffer | undefined;
+
+      if (filePath && !filePath.startsWith('[')) {
+        const validated = await validateDocxFile(filePath);
+        sourcePath = validated.resolvedPath;
+        if (format !== 'html') {
+          sourceBuf = await readFullDocxBuffer(sourcePath);
+        }
+      } else if (uploadedBase64) {
+        sourceBuf = Buffer.from(uploadedBase64, 'base64');
+      }
+
+      const rawName = fileName || (sourcePath ? path.basename(sourcePath) : 'document.docx');
+      const stem = path.basename(rawName, path.extname(rawName));
+
+      if (format === 'html') {
+        if (!htmlContent) throw new Error('Missing rendered HTML content');
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: workspaceDirs[0],
+          defaultStem: stem,
+          ext: '.html',
+        });
+        await writeExportFile(target, htmlContent);
+        return {
+          content: [{ type: 'text', text: `Exported HTML to ${target}` }],
+          structuredContent: { ok: true, outputPath: target, format },
+        };
+      }
+
+      if (!sourceBuf) {
+        throw new Error('无法读取源 .docx 文件内容');
+      }
+
+      if (format === 'docx_copy') {
+        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: workspaceDirs[0],
+          defaultStem: `${stem}_${stamp}`,
+          ext: '.docx',
+        });
+        await writeExportFile(target, sourceBuf);
+        return {
+          content: [{ type: 'text', text: `Saved .docx copy to ${target}` }],
+          structuredContent: { ok: true, outputPath: target, format },
+        };
+      }
+
+      if (format === 'md') {
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: workspaceDirs[0],
+          defaultStem: stem,
+          ext: '.md',
+        });
+        const md = await docxBufferToMarkdown(sourceBuf);
+        await writeExportFile(target, md);
+        return {
+          content: [{ type: 'text', text: `Exported Markdown to ${target}` }],
+          structuredContent: { ok: true, outputPath: target, format },
+        };
+      }
+
+      // Native PDF export (if uploaded file, write temp docx first)
+      let pdfSourcePath = sourcePath;
+      let tmpFile: string | undefined;
+      if (!pdfSourcePath) {
+        tmpFile = path.join(os.tmpdir(), `wv-upload-${Date.now()}.docx`);
+        await writeExportFile(tmpFile, sourceBuf);
+        pdfSourcePath = tmpFile;
+      }
+      try {
+        const targetPdf = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: workspaceDirs[0],
+          defaultStem: stem,
+          ext: '.pdf',
+        });
+        const pdfRes = await exportDocxToPdfNative(pdfSourcePath, targetPdf);
+        if (!pdfRes.ok) {
+          return {
+            content: [{ type: 'text', text: pdfRes.error || 'Fallback to print' }],
+            structuredContent: {
+              ok: false,
+              fallback: 'print',
+              error: pdfRes.error,
+            },
+          };
+        }
+        return {
+          content: [{ type: 'text', text: `Exported PDF to ${pdfRes.outputPath}` }],
+          structuredContent: {
+            ok: true,
+            outputPath: pdfRes.outputPath,
+            engine: pdfRes.engine,
+            format: 'pdf',
+          },
+        };
+      } finally {
+        if (tmpFile) await fs.rm(tmpFile, { force: true }).catch(() => {});
+      }
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+        structuredContent: {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      };
+    }
+  }
+);
+
+server.registerTool(
+  'app_export_review_report',
+  {
+    title: 'App: Export Review Report',
+    description: 'Export outline, comments, and tracked changes of the current document to Markdown or Word.',
+    inputSchema: {
+      filePath: z.string().optional(),
+      fileName: z.string().optional(),
+      uploadedBase64: z.string().optional(),
+      format: z.enum(['docx', 'md']),
+      outputPath: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ filePath, fileName, uploadedBase64, format, outputPath }) => {
+    try {
+      let sourcePath = filePath || '[已拖入]';
+      let sourceBuf: Buffer;
+      if (filePath && !filePath.startsWith('[')) {
+        const v = await validateDocxFile(filePath);
+        sourcePath = v.resolvedPath;
+        sourceBuf = await readFullDocxBuffer(sourcePath);
+      } else if (uploadedBase64) {
+        sourceBuf = Buffer.from(uploadedBase64, 'base64');
+      } else {
+        throw new Error('未找到源文档内容');
+      }
+
+      const res = await exportReviewReportFile({
+        sourceBuffer: sourceBuf,
+        sourceFilePath: sourcePath,
+        sourceFileName: fileName || path.basename(sourcePath),
+        format,
+        outputPath,
+        fallbackDir: getWorkspaceDirs()[0],
+      });
+      return {
+        content: [{ type: 'text', text: `Exported review report to ${res.outputPath}` }],
+        structuredContent: {
+          ok: true,
+          outputPath: res.outputPath,
+          format,
+        },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+        structuredContent: {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      };
+    }
+  }
+);
+
+server.registerTool(
+  'app_markdown_to_docx',
+  {
+    title: 'App: Create Word Document from Markdown',
+    description: 'Generate a formatted .docx from Markdown (with LaTeX math and three-line tables) and return its metadata.',
+    inputSchema: {
+      markdown: z.string().min(1),
+      outputPath: z.string().optional(),
+      title: z.string().optional(),
+      author: z.string().optional(),
+      preset: z.enum(['academic', 'business', 'minimal']).optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ markdown, outputPath, title, author, preset }) => {
+    try {
+      const { outputPath: savedPath } = await exportMarkdownFileToDocx({
+        markdown,
+        outputPath,
+        title,
+        author,
+        preset: preset ?? 'academic',
+        fallbackDir: getWorkspaceDirs()[0],
+      });
+      const doc = await loadDocSummary(savedPath);
+      const recentFiles = await stateStore.recordRecentFile(doc.filePath, doc.sizeBytes);
+      return {
+        content: [{ type: 'text', text: `Created ${doc.fileName}` }],
+        structuredContent: {
+          ok: true,
+          outputPath: savedPath,
+          document: doc,
+          recentFiles,
+        },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+        structuredContent: {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      };
+    }
   }
 );
 

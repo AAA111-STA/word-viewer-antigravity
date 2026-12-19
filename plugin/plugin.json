@@ -1,8 +1,8 @@
 {
   "name": "word-viewer",
   "displayName": "Word Viewer",
-  "description": "View Microsoft Word (.docx) documents directly inside Antigravity with faithful page layout, academic OMML math rendering, outline navigation, comments/revisions review, local file browsing, drag-and-drop, live auto-reload after edits, and AI selection integration.",
-  "version": "1.0.1",
+  "description": "View, generate, and export Microsoft Word (.docx) documents directly inside Antigravity with faithful page layout, academic OMML math rendering, standard three-line tables, Markdown-to-Word generation, PDF/HTML/Markdown/Review Report export, live auto-reload, and AI selection integration.",
+  "version": "1.1.0",
   "author": "AAA111-STA",
   "homepage": "https://github.com/AAA111-STA/word-viewer-antigravity",
   "repository": "https://github.com/AAA111-STA/word-viewer-antigravity",

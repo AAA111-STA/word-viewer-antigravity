@@ -7,6 +7,7 @@ import {
   PlusCircle,
   MinusCircle,
   Info,
+  Download,
 } from 'lucide-react';
 import type { BrowseEntry, DocSummary, RecentFileEntry } from '../types';
 
@@ -17,7 +18,9 @@ interface SidePanelProps {
   onJumpHeading: (headingText: string) => void;
   onOpenFile: (filePath: string) => void;
   onSendCommentToAi?: (text: string) => void;
+  onExportReview?: (format: 'docx' | 'md') => void;
   canSendToAi: boolean;
+  canExport: boolean;
 }
 
 type TabKey = 'outline' | 'review' | 'files';
@@ -50,7 +53,9 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   onJumpHeading,
   onOpenFile,
   onSendCommentToAi,
+  onExportReview,
   canSendToAi,
+  canExport,
 }) => {
   const [tab, setTab] = useState<TabKey>('outline');
   const [outlineFilter, setOutlineFilter] = useState('');
@@ -175,6 +180,27 @@ export const SidePanel: React.FC<SidePanelProps> = ({
 
         {tab === 'review' && (
           <div className="wv-side-section">
+            {doc && canExport && onExportReview && (
+              <div className="wv-review-export-bar">
+                <button
+                  type="button"
+                  className="wv-btn"
+                  onClick={() => onExportReview('docx')}
+                  title="将大纲、批注与修订导出为 Word 审阅报告"
+                >
+                  <Download size={13} />
+                  <span>导出 Word 报告</span>
+                </button>
+                <button
+                  type="button"
+                  className="wv-btn"
+                  onClick={() => onExportReview('md')}
+                  title="将大纲、批注与修订导出为 Markdown"
+                >
+                  <span>.md</span>
+                </button>
+              </div>
+            )}
             {!doc ? (
               <div className="wv-empty-hint">打开文档后可在此查看批注与修订记录。</div>
             ) : reviewCount === 0 ? (

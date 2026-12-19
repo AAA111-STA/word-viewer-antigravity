@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { FileBrowserModal } from './components/FileBrowserModal';
+import { MarkdownToDocxModal } from './components/MarkdownToDocxModal';
 import { SelectionActionBar, type SelectionAnchor } from './components/SelectionActionBar';
 import { SidePanel } from './components/SidePanel';
-import { TopBar } from './components/TopBar';
+import { TopBar, type ExportAction } from './components/TopBar';
 import { WelcomeDropzone } from './components/WelcomeDropzone';
 import { parseUploadedDocx } from './lib/client-docx-meta';
 import {
@@ -53,6 +54,9 @@ export const App: React.FC = () => {
   const [liveWatch, setLiveWatch] = useState(true);
   const [showSidePanel, setShowSidePanel] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [mdModalOpen, setMdModalOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportedDocxPath, setExportedDocxPath] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
   const [loadingText, setLoadingText] = useState('');
@@ -627,6 +631,138 @@ export const App: React.FC = () => {
     showToast('已发送给 AI');
   };
 
+  const bufferToBase64 = (buf: ArrayBuffer): string => {
+    const bytes = new Uint8Array(buf);
+    const chunkSize = 0x8000;
+    const parts: string[] = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(parts.join(''));
+  };
+
+  const buildStandaloneHtml = (docTitle: string): string => {
+    const stylesHtml = docStyleRef.current?.innerHTML ?? '';
+    const bodyHtml = docBodyRef.current?.innerHTML ?? '';
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${docTitle.replace(/</g, '&lt;')}</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #eef1f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+    .wv-docx-wrapper { background: transparent !important; padding: 0 !important; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    .wv-docx-wrapper > section.wv-docx { background: #fff !important; color: #111 !important; box-shadow: 0 2px 12px rgba(0,0,0,0.12) !important; margin: 0 auto !important; }
+    .wv-reflow-article { max-width: 820px; margin: 0 auto; background: #fff; color: #1e293b; padding: 40px 48px; line-height: 1.75; border-radius: 6px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+    .wv-reflow-article table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+    .wv-reflow-article th, .wv-reflow-article td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+    math { font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif; font-size: 1.06em; }
+    @media print {
+      body { background: #fff !important; padding: 0 !important; }
+      .wv-docx-wrapper > section.wv-docx, .wv-reflow-article { box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
+    }
+  </style>
+  ${stylesHtml}
+</head>
+<body>${bodyHtml}</body>
+</html>`;
+  };
+
+  const handleExport = async (action: ExportAction) => {
+    if (!doc) return;
+    if (action === 'print_pdf') {
+      window.print();
+      return;
+    }
+
+    const client = clientRef.current;
+    if (!client) return;
+
+    setIsExporting(true);
+    setExportedDocxPath(null);
+    try {
+      const isUploaded = doc.source === 'uploaded';
+      const uploadedBase64 =
+        isUploaded && activeBufferRef.current
+          ? bufferToBase64(activeBufferRef.current)
+          : undefined;
+
+      if (action === 'review_docx' || action === 'review_md') {
+        const fmt = action === 'review_docx' ? 'docx' : 'md';
+        const res = await client.exportReviewReport({
+          filePath: isUploaded ? undefined : doc.filePath,
+          fileName: doc.fileName,
+          uploadedBase64,
+          format: fmt,
+        });
+        if (res.outputPath) {
+          if (fmt === 'docx') setExportedDocxPath(res.outputPath);
+          showToast(`已导出审阅报告：${res.outputPath}`);
+        }
+        return;
+      }
+
+      if (action === 'html') {
+        const htmlContent = buildStandaloneHtml(doc.fileName);
+        const res = await client.exportDocument({
+          filePath: isUploaded ? undefined : doc.filePath,
+          fileName: doc.fileName,
+          htmlContent,
+          format: 'html',
+        });
+        if (!res.ok) throw new Error(res.error || 'HTML 导出失败');
+        showToast(`已导出离线 HTML：${res.outputPath}`);
+        return;
+      }
+
+      const res = await client.exportDocument({
+        filePath: isUploaded ? undefined : doc.filePath,
+        fileName: doc.fileName,
+        uploadedBase64,
+        format: action,
+      });
+
+      if (!res.ok) {
+        if (action === 'pdf' && res.fallback === 'print') {
+          showToast('未检测到本机 Office/LibreOffice，已自动调起打印另存 PDF');
+          window.setTimeout(() => window.print(), 250);
+          return;
+        }
+        throw new Error(res.error || '导出失败');
+      }
+
+      if (action === 'docx_copy' && res.outputPath) {
+        setExportedDocxPath(res.outputPath);
+        showToast(`已另存 .docx 副本：${res.outputPath}`);
+      } else if (action === 'md') {
+        showToast(`已导出 Markdown：${res.outputPath}`);
+      } else if (action === 'pdf') {
+        showToast(`已导出 PDF (${res.engine || 'Native'})：${res.outputPath}`);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleMarkdownToDocx = async (params: {
+    markdown: string;
+    title?: string;
+    outputPath?: string;
+    preset: 'academic' | 'business' | 'minimal';
+  }) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('当前未连接到 Antigravity 服务');
+    const res = await client.markdownToDocx(params);
+    if (res.recentFiles) setRecentFiles(res.recentFiles);
+    await loadLocalDocument(res.outputPath, {
+      preloadedDoc: res.document,
+      silentToast: `已生成并打开 Word：${res.outputPath}`,
+    });
+  };
+
   // Global drag-and-drop handlers
   const onDragEnter = (e: React.DragEvent) => {
     e.preventDefault();
@@ -681,6 +817,9 @@ export const App: React.FC = () => {
         onOpenPath={(p) => void loadLocalDocument(p)}
         onOpenBrowser={() => setBrowserOpen(true)}
         onTriggerUpload={() => fileInputRef.current?.click()}
+        onOpenMdToDocx={() => setMdModalOpen(true)}
+        onExport={(action) => void handleExport(action)}
+        isExporting={isExporting}
         viewMode={viewMode}
         onChangeViewMode={setViewMode}
         zoom={zoom}
@@ -736,7 +875,11 @@ export const App: React.FC = () => {
             onSendCommentToAi={
               capabilities.message ? (text) => void handleSendMessage(text) : undefined
             }
+            onExportReview={(fmt) =>
+              void handleExport(fmt === 'docx' ? 'review_docx' : 'review_md')
+            }
             canSendToAi={capabilities.message}
+            canExport={connected && capabilities.serverTools}
           />
         )}
 
@@ -756,6 +899,7 @@ export const App: React.FC = () => {
               onOpenPath={(p) => void loadLocalDocument(p)}
               onOpenBrowser={() => setBrowserOpen(true)}
               onTriggerUpload={() => fileInputRef.current?.click()}
+              onOpenMdToDocx={() => setMdModalOpen(true)}
             />
           ) : (
             <div
@@ -838,6 +982,19 @@ export const App: React.FC = () => {
         <div className="wv-toast" role="status">
           <CheckCircle2 size={14} />
           <span>{toast}</span>
+          {exportedDocxPath && (
+            <button
+              type="button"
+              className="wv-toast-action"
+              onClick={() => {
+                const target = exportedDocxPath;
+                setExportedDocxPath(null);
+                void loadLocalDocument(target);
+              }}
+            >
+              立即预览
+            </button>
+          )}
         </div>
       )}
 
@@ -860,6 +1017,11 @@ export const App: React.FC = () => {
           }
           return clientRef.current.browseDirectory(dir);
         }}
+      />
+      <MarkdownToDocxModal
+        open={mdModalOpen}
+        onClose={() => setMdModalOpen(false)}
+        onSubmit={handleMarkdownToDocx}
       />
     </div>
   );

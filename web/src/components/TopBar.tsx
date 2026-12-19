@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   FileText,
   FolderOpen,
@@ -16,7 +16,22 @@ import {
   X,
   ChevronUp,
   ChevronDown,
+  Download,
+  FilePlus2,
+  Printer,
+  FileCode2,
+  ClipboardList,
+  CopyPlus,
 } from 'lucide-react';
+
+export type ExportAction =
+  | 'pdf'
+  | 'docx_copy'
+  | 'md'
+  | 'html'
+  | 'review_docx'
+  | 'review_md'
+  | 'print_pdf';
 
 interface TopBarProps {
   currentPath: string;
@@ -28,6 +43,9 @@ interface TopBarProps {
   onOpenPath: (path: string) => void;
   onOpenBrowser: () => void;
   onTriggerUpload: () => void;
+  onOpenMdToDocx: () => void;
+  onExport: (action: ExportAction) => void;
+  isExporting: boolean;
   viewMode: 'page' | 'reflow';
   onChangeViewMode: (mode: 'page' | 'reflow') => void;
   zoom: number;
@@ -59,6 +77,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenPath,
   onOpenBrowser,
   onTriggerUpload,
+  onOpenMdToDocx,
+  onExport,
+  isExporting,
   viewMode,
   onChangeViewMode,
   zoom,
@@ -80,10 +101,23 @@ export const TopBar: React.FC<TopBarProps> = ({
   canUseServer,
 }) => {
   const [pathDraft, setPathDraft] = useState(currentPath);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setPathDraft(currentPath);
   }, [currentPath]);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (exportWrapRef.current && !exportWrapRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [exportOpen]);
 
   const handleSubmitPath = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,6 +125,11 @@ export const TopBar: React.FC<TopBarProps> = ({
     if (trimmed) {
       onOpenPath(trimmed);
     }
+  };
+
+  const triggerExport = (action: ExportAction) => {
+    setExportOpen(false);
+    onExport(action);
   };
 
   return (
@@ -101,7 +140,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             className={`wv-icon-btn ${showSidePanel ? 'is-active' : ''}`}
             onClick={onToggleSidePanel}
-            title="切换侧边栏（大纲 / 批注 / 文件）"
+            title="切换侧边栏（大纲 / 审阅 / 文件）"
           >
             <PanelLeft size={16} />
           </button>
@@ -135,15 +174,26 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="wv-btn-group">
           {canUseServer && (
-            <button
-              type="button"
-              className="wv-btn"
-              onClick={onOpenBrowser}
-              title="浏览本机任意盘符与文件夹"
-            >
-              <FolderOpen size={15} />
-              <span className="wv-hide-sm">浏览</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="wv-btn"
+                onClick={onOpenBrowser}
+                title="浏览本机任意盘符与文件夹"
+              >
+                <FolderOpen size={15} />
+                <span className="wv-hide-sm">浏览</span>
+              </button>
+              <button
+                type="button"
+                className="wv-btn"
+                onClick={onOpenMdToDocx}
+                title="从 Markdown + LaTeX 公式一键生成 Word (.docx)"
+              >
+                <FilePlus2 size={15} />
+                <span className="wv-hide-sm">新建</span>
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -218,6 +268,88 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="wv-spacer" />
 
           <div className="wv-btn-group">
+            <div className="wv-dropdown" ref={exportWrapRef}>
+              <button
+                type="button"
+                className={`wv-btn ${exportOpen ? 'is-active' : ''}`}
+                onClick={() => setExportOpen((v) => !v)}
+                disabled={isExporting}
+                title="导出当前文档或审阅报告"
+              >
+                <Download size={14} />
+                <span>{isExporting ? '导出中...' : '导出'}</span>
+              </button>
+              {exportOpen && (
+                <div className="wv-dropdown-menu" role="menu">
+                  <div className="wv-menu-group">导出当前文档</div>
+                  {canUseServer && (
+                    <button
+                      type="button"
+                      className="wv-menu-item"
+                      onClick={() => triggerExport('pdf')}
+                    >
+                      <Printer size={14} />
+                      <span>导出为 PDF（自动调用 Office/打印）</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="wv-menu-item"
+                    onClick={() => triggerExport('print_pdf')}
+                  >
+                    <Printer size={14} />
+                    <span>打印 / 浏览器另存 PDF</span>
+                  </button>
+                  {canUseServer && (
+                    <>
+                      <button
+                        type="button"
+                        className="wv-menu-item"
+                        onClick={() => triggerExport('docx_copy')}
+                      >
+                        <CopyPlus size={14} />
+                        <span>另存为 .docx 副本</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="wv-menu-item"
+                        onClick={() => triggerExport('md')}
+                      >
+                        <FileCode2 size={14} />
+                        <span>导出为 Markdown（.md，保留公式）</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="wv-menu-item"
+                        onClick={() => triggerExport('html')}
+                      >
+                        <FileText size={14} />
+                        <span>导出为独立离线 HTML</span>
+                      </button>
+                      <div className="wv-menu-sep" />
+                      <div className="wv-menu-group">导出大纲 / 批注 / 修订报告</div>
+                      <button
+                        type="button"
+                        className="wv-menu-item"
+                        onClick={() => triggerExport('review_docx')}
+                      >
+                        <ClipboardList size={14} />
+                        <span>导出审阅报告（Word .docx）</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="wv-menu-item"
+                        onClick={() => triggerExport('review_md')}
+                      >
+                        <ClipboardList size={14} />
+                        <span>导出审阅报告（Markdown .md）</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               className={`wv-icon-btn ${searchOpen ? 'is-active' : ''}`}

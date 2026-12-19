@@ -7,6 +7,15 @@ import { fileURLToPath } from 'node:url';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import { SidecarApp, Response } from 'sidecar_sdk';
+import {
+  docxBufferToMarkdown,
+  exportDocxToPdfNative,
+  exportMarkdownFileToDocx,
+  exportReviewReportFile,
+  resolveExportOutputPath,
+  writeExportFile,
+} from './export-service.js';
+import type { DocxPreset } from './md-to-docx.js';
 import type {
   BrowseEntry,
   BrowseResult,
@@ -491,6 +500,169 @@ app.api(
     return { ok: true, preferences: state.preferences };
   },
   'GET'
+);
+
+app.api(
+  '/api/export',
+  async (data: Record<string, string>) => {
+    try {
+      const format = data?.format as 'docx_copy' | 'md' | 'html' | 'pdf';
+      const filePath = data?.filePath;
+      const fileName = data?.fileName;
+      const uploadedBase64 = data?.uploadedBase64;
+      const htmlContent = data?.htmlContent;
+      const outputPath = data?.outputPath;
+      const wsDirs = parseWorkspaceParam(data?.workspaces);
+
+      let sourcePath: string | undefined;
+      let sourceBuf: Buffer | undefined;
+      if (filePath && !filePath.startsWith('[')) {
+        sourcePath = normalizePath(filePath);
+        if (format !== 'html') {
+          sourceBuf = fs.readFileSync(sourcePath);
+        }
+      } else if (uploadedBase64) {
+        sourceBuf = Buffer.from(uploadedBase64, 'base64');
+      }
+
+      const rawName = fileName || (sourcePath ? path.basename(sourcePath) : 'document.docx');
+      const stem = path.basename(rawName, path.extname(rawName));
+
+      if (format === 'html') {
+        if (!htmlContent) throw new Error('Missing rendered HTML content');
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: wsDirs[0],
+          defaultStem: stem,
+          ext: '.html',
+        });
+        await writeExportFile(target, htmlContent);
+        return { ok: true, outputPath: target, format };
+      }
+
+      if (!sourceBuf) throw new Error('无法读取源 .docx 文件内容');
+
+      if (format === 'docx_copy') {
+        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: wsDirs[0],
+          defaultStem: `${stem}_${stamp}`,
+          ext: '.docx',
+        });
+        await writeExportFile(target, sourceBuf);
+        return { ok: true, outputPath: target, format };
+      }
+
+      if (format === 'md') {
+        const target = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: wsDirs[0],
+          defaultStem: stem,
+          ext: '.md',
+        });
+        const md = await docxBufferToMarkdown(sourceBuf);
+        await writeExportFile(target, md);
+        return { ok: true, outputPath: target, format };
+      }
+
+      // Native PDF export
+      let pdfSourcePath = sourcePath;
+      let tmpFile: string | undefined;
+      if (!pdfSourcePath) {
+        tmpFile = path.join(os.tmpdir(), `wv-sidecar-upload-${Date.now()}.docx`);
+        await writeExportFile(tmpFile, sourceBuf);
+        pdfSourcePath = tmpFile;
+      }
+      try {
+        const targetPdf = resolveExportOutputPath({
+          requestedPath: outputPath,
+          sourceFilePath: sourcePath,
+          fallbackDir: wsDirs[0],
+          defaultStem: stem,
+          ext: '.pdf',
+        });
+        const pdfRes = await exportDocxToPdfNative(pdfSourcePath, targetPdf);
+        if (!pdfRes.ok) {
+          return { ok: false, fallback: 'print', error: pdfRes.error };
+        }
+        return { ok: true, outputPath: pdfRes.outputPath, engine: pdfRes.engine, format: 'pdf' };
+      } finally {
+        if (tmpFile) fs.rmSync(tmpFile, { force: true });
+      }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  'POST'
+);
+
+app.api(
+  '/api/export-review',
+  async (data: Record<string, string>) => {
+    try {
+      const format = (data?.format === 'md' ? 'md' : 'docx') as 'md' | 'docx';
+      const filePath = data?.filePath;
+      const fileName = data?.fileName;
+      const uploadedBase64 = data?.uploadedBase64;
+      const outputPath = data?.outputPath;
+      const wsDirs = parseWorkspaceParam(data?.workspaces);
+
+      let sourcePath = filePath || '[已拖入]';
+      let sourceBuf: Buffer;
+      if (filePath && !filePath.startsWith('[')) {
+        sourcePath = normalizePath(filePath);
+        sourceBuf = fs.readFileSync(sourcePath);
+      } else if (uploadedBase64) {
+        sourceBuf = Buffer.from(uploadedBase64, 'base64');
+      } else {
+        throw new Error('未找到源文档内容');
+      }
+
+      const res = await exportReviewReportFile({
+        sourceBuffer: sourceBuf,
+        sourceFilePath: sourcePath,
+        sourceFileName: fileName || path.basename(sourcePath),
+        format,
+        outputPath,
+        fallbackDir: wsDirs[0],
+      });
+      return { ok: true, outputPath: res.outputPath, format };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  'POST'
+);
+
+app.api(
+  '/api/md-to-docx',
+  async (data: Record<string, string>) => {
+    try {
+      const markdown = String(data?.markdown ?? '');
+      if (!markdown.trim()) throw new Error('Markdown 内容不能为空');
+      const wsDirs = parseWorkspaceParam(data?.workspaces);
+      const preset = (['academic', 'business', 'minimal'].includes(data?.preset)
+        ? data.preset
+        : 'academic') as DocxPreset;
+      const res = await exportMarkdownFileToDocx({
+        markdown,
+        outputPath: data?.outputPath,
+        title: data?.title,
+        author: data?.author,
+        preset,
+        fallbackDir: wsDirs[0],
+      });
+      recordRecentSync(res.outputPath, res.buffer.byteLength);
+      return { ok: true, outputPath: res.outputPath };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  'POST'
 );
 
 app.run();

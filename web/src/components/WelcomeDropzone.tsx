@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Upload, FolderOpen, FileText, Clock, FolderSearch } from 'lucide-react';
+import { Upload, FolderOpen, FileText, Clock, FolderSearch, FilePlus2 } from 'lucide-react';
 import type { BrowseEntry, RecentFileEntry } from '../types';
 
 interface WelcomeDropzoneProps {
@@ -9,6 +9,7 @@ interface WelcomeDropzoneProps {
   onOpenPath: (filePath: string) => void;
   onOpenBrowser: () => void;
   onTriggerUpload: () => void;
+  onOpenMdToDocx: () => void;
 }
 
 export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
@@ -18,6 +19,7 @@ export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
   onOpenPath,
   onOpenBrowser,
   onTriggerUpload,
+  onOpenMdToDocx,
 }) => {
   const [manualPath, setManualPath] = useState('');
 
@@ -63,6 +65,14 @@ export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
               >
                 <FolderOpen size={15} />
                 <span>浏览电脑</span>
+              </button>
+              <button
+                type="button"
+                className="wv-btn"
+                onClick={onOpenMdToDocx}
+              >
+                <FilePlus2 size={15} />
+                <span>Markdown 转 Word</span>
               </button>
             </form>
           </div>
