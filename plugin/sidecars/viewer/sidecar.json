@@ -2,16 +2,16 @@
   "command": "node",
   "args": ["server.mjs"],
   "restart_policy": "always",
-  "display_name": "Word Viewer",
-  "description": "Click Word (.docx) pills in chat to view and live-reload them directly in the right side pane.",
+  "display_name": "Word 链接预览",
+  "description": "Click Word (.docx) pills in chat to preview and live-reload them directly in the right side pane.",
   "has_web_ui": true,
   "ui_config": {
-    "display_name": "Word Viewer",
+    "display_name": "Word 链接预览",
     "views": [
       {
         "path": "/",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "Word Viewer"
+        "title": "Word 链接预览"
       }
     ]
   }

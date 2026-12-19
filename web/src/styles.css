@@ -892,40 +892,94 @@ mark.wv-search-hit-active {
   white-space: nowrap;
 }
 
-/* Selection Action Bar */
-.wv-selection-bar {
+/* Floating Selection Popover (anchored right above/below highlighted text) */
+.wv-selection-popover {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 14px;
-  z-index: 20;
-  display: flex;
+  z-index: 30;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 999px;
   border: 1px solid var(--wv-border);
   background: var(--wv-bg);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
-}
-
-.wv-selection-preview {
-  flex: 1 1 140px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--wv-text-sub);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
   white-space: nowrap;
+  max-width: calc(100% - 20px);
+  animation: wv-pop-in 0.14s ease-out;
 }
 
-.wv-selection-actions {
-  display: flex;
+.wv-selection-popover.is-above {
+  transform: translate(-50%, -100%);
+}
+
+.wv-selection-popover.is-below {
+  transform: translate(-50%, 0);
+}
+
+@keyframes wv-pop-in {
+  from {
+    opacity: 0;
+    filter: blur(1px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+.wv-pop-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wv-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.wv-pop-btn:hover:not(:disabled) {
+  background: var(--wv-bg-elevated);
+}
+
+.wv-pop-btn.is-primary {
+  background: var(--wv-accent);
+  color: #ffffff;
+}
+
+.wv-pop-btn.is-primary:hover:not(:disabled) {
+  background: var(--wv-accent);
+  filter: brightness(1.08);
+}
+
+.wv-pop-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wv-pop-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wv-text-muted);
+  cursor: pointer;
+}
+
+.wv-pop-close:hover {
+  background: var(--wv-bg-elevated);
+  color: var(--wv-text);
 }
 
 /* Status Bar */

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AAA111-STA/word-viewer-antigravity/releases"><img src="https://img.shields.io/badge/version-1.0.0-2563eb?style=flat-square" alt="Version 1.0.0" /></a>
+  <a href="https://github.com/AAA111-STA/word-viewer-antigravity/releases"><img src="https://img.shields.io/badge/version-1.0.1-2563eb?style=flat-square" alt="Version 1.0.1" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A520-339933?style=flat-square" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Cross Platform" />
@@ -43,7 +43,7 @@
 
 前置要求：电脑已安装 **Node.js ≥ 20**。
 
-1. 前往 [Releases](https://github.com/AAA111-STA/word-viewer-antigravity/releases) 下载最新的 `word-viewer-v1.0.0.zip` 并解压。
+1. 前往 [Releases](https://github.com/AAA111-STA/word-viewer-antigravity/releases) 下载最新的 `word-viewer-v1.0.1.zip` 并解压。
 2. 运行一键安装脚本：
    - **Windows（PowerShell）**：
      ```powershell
@@ -74,7 +74,7 @@ npm test
 # 3. 一键同步安装到本机 Antigravity 插件目录
 npm run install:local
 
-# 4. 生成可分发的 Release 压缩包 (release/word-viewer-v1.0.0.zip)
+# 4. 生成可分发的 Release 压缩包 (release/word-viewer-v1.0.1.zip)
 npm run package
 ```
 

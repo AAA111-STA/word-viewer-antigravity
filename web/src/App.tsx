@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { FileBrowserModal } from './components/FileBrowserModal';
-import { SelectionActionBar } from './components/SelectionActionBar';
+import { SelectionActionBar, type SelectionAnchor } from './components/SelectionActionBar';
 import { SidePanel } from './components/SidePanel';
 import { TopBar } from './components/TopBar';
 import { WelcomeDropzone } from './components/WelcomeDropzone';
@@ -26,6 +26,7 @@ import type {
 export const App: React.FC = () => {
   const clientRef = useRef<WordViewerMcpClient | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const docBodyRef = useRef<HTMLDivElement | null>(null);
   const docStyleRef = useRef<HTMLDivElement | null>(null);
@@ -65,6 +66,7 @@ export const App: React.FC = () => {
   const [searchActiveIndex, setSearchActiveIndex] = useState(0);
 
   const [selectedText, setSelectedText] = useState('');
+  const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -500,24 +502,75 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [doc]);
 
-  // Track text selection inside document body for AI integration
-  useEffect(() => {
-    const onSelectionChange = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) {
-        setSelectedText('');
-        return;
-      }
-      const bodyEl = docBodyRef.current;
-      if (!bodyEl || !sel.anchorNode || !bodyEl.contains(sel.anchorNode)) {
-        return;
-      }
-      const text = sel.toString().trim();
-      setSelectedText(text.length >= 2 ? text : '');
-    };
-    document.addEventListener('selectionchange', onSelectionChange);
-    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  // Track text selection inside document body and anchor floating popover right above it
+  const updateSelectionPopover = useCallback(() => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setSelectedText('');
+      setSelectionAnchor(null);
+      return;
+    }
+    const bodyEl = docBodyRef.current;
+    const mainEl = mainRef.current;
+    if (!bodyEl || !mainEl || !sel.anchorNode || !bodyEl.contains(sel.anchorNode)) {
+      return;
+    }
+    const text = sel.toString().trim();
+    if (text.length < 2) {
+      setSelectedText('');
+      setSelectionAnchor(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setSelectedText('');
+      setSelectionAnchor(null);
+      return;
+    }
+
+    const hostRect = mainEl.getBoundingClientRect();
+    // Hide if selection scrolled outside visible main area
+    if (rect.bottom < hostRect.top || rect.top > hostRect.bottom) {
+      setSelectionAnchor(null);
+      return;
+    }
+
+    const popoverHalfW = 165;
+    const rawCenterX = rect.left + rect.width / 2 - hostRect.left;
+    const clampedLeft = Math.max(
+      12 + popoverHalfW,
+      Math.min(hostRect.width - 12 - popoverHalfW, rawCenterX)
+    );
+
+    const spaceAbove = rect.top - hostRect.top;
+    if (spaceAbove >= 48) {
+      setSelectionAnchor({
+        left: Math.round(clampedLeft),
+        top: Math.round(spaceAbove - 8),
+        placement: 'above',
+      });
+    } else {
+      setSelectionAnchor({
+        left: Math.round(clampedLeft),
+        top: Math.round(rect.bottom - hostRect.top + 8),
+        placement: 'below',
+      });
+    }
+    setSelectedText(text);
   }, []);
+
+  useEffect(() => {
+    document.addEventListener('selectionchange', updateSelectionPopover);
+    const vp = viewportRef.current;
+    vp?.addEventListener('scroll', updateSelectionPopover, { passive: true });
+    window.addEventListener('resize', updateSelectionPopover);
+    return () => {
+      document.removeEventListener('selectionchange', updateSelectionPopover);
+      vp?.removeEventListener('scroll', updateSelectionPopover);
+      window.removeEventListener('resize', updateSelectionPopover);
+    };
+  }, [updateSelectionPopover, doc]);
 
   const handleSearchStep = (delta: number) => {
     const hits = searchHitsRef.current;
@@ -687,7 +740,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        <main className="wv-main">
+        <main ref={mainRef} className="wv-main">
           {errorMsg && (
             <div className="wv-error-banner">
               <AlertCircle size={15} />
@@ -730,9 +783,10 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {doc && selectedText && (
+          {doc && selectedText && selectionAnchor && (
             <SelectionActionBar
               selectedText={selectedText}
+              anchor={selectionAnchor}
               fileName={doc.fileName}
               filePath={doc.filePath}
               capabilities={capabilities}
@@ -740,6 +794,7 @@ export const App: React.FC = () => {
               onSendMessage={handleSendMessage}
               onDismiss={() => {
                 setSelectedText('');
+                setSelectionAnchor(null);
                 window.getSelection()?.removeAllRanges();
               }}
             />

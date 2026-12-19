@@ -44,6 +44,171 @@ async function enhancePageModeMath(
   }
 }
 
+function ooxmlBorderToCss(borderEl: Element | null): string | null {
+  if (!borderEl) return null;
+  const val =
+    borderEl.getAttribute('w:val') ?? borderEl.getAttribute('val') ?? '';
+  if (!val || val === 'none' || val === 'nil') return 'none';
+  const szRaw = borderEl.getAttribute('w:sz') ?? borderEl.getAttribute('sz');
+  const szEighths = szRaw ? parseInt(szRaw, 10) : 4;
+  const px = Math.max(0.75, (Number.isFinite(szEighths) ? szEighths : 4) / 8 * 1.333);
+  const colorRaw =
+    borderEl.getAttribute('w:color') ?? borderEl.getAttribute('color') ?? 'auto';
+  const color =
+    !colorRaw || colorRaw === 'auto'
+      ? '#000000'
+      : /^[0-9a-fA-F]{6}$/.test(colorRaw)
+        ? `#${colorRaw}`
+        : colorRaw;
+  const style =
+    val === 'dashed' || val === 'dashSmallGap'
+      ? 'dashed'
+      : val === 'dotted'
+        ? 'dotted'
+        : val === 'double'
+          ? 'double'
+          : 'solid';
+  return `${px.toFixed(2)}px ${style} ${color}`;
+}
+
+function directChild(el: Element, local: string): Element | null {
+  for (const c of Array.from(el.children)) {
+    if ((c.localName || c.nodeName.split(':').pop()) === local) return c;
+  }
+  return null;
+}
+
+function directChildren(el: Element, local: string): Element[] {
+  return Array.from(el.children).filter(
+    (c) => (c.localName || c.nodeName.split(':').pop()) === local
+  );
+}
+
+/**
+ * Fixes docx-preview's table border bug where `<w:tblBorders>` top/bottom are
+ * applied to every `<td>` cell and `insideH`/`insideV` are ignored (breaking
+ * standard academic three-line tables).
+ */
+async function enhancePageModeTables(
+  buffer: ArrayBuffer,
+  bodyContainer: HTMLElement
+): Promise<void> {
+  try {
+    const zip = await JSZip.loadAsync(buffer);
+    const documentXml = await zip.file('word/document.xml')?.async('string');
+    if (!documentXml || !documentXml.includes('tblBorders')) return;
+
+    const xmlDoc = new DOMParser().parseFromString(documentXml, 'application/xml');
+    if (!xmlDoc.documentElement) return;
+
+    const xmlTables: Element[] = [];
+    function collectTables(node: Element) {
+      const name = node.localName || node.nodeName.split(':').pop() || '';
+      if (name === 'Fallback') return;
+      if (name === 'tbl') {
+        xmlTables.push(node);
+      }
+      for (const c of Array.from(node.children)) {
+        collectTables(c);
+      }
+    }
+    collectTables(xmlDoc.documentElement);
+
+    let domTables = Array.from(
+      bodyContainer.querySelectorAll<HTMLTableElement>('section.wv-docx > article table')
+    );
+    if (domTables.length === 0) {
+      domTables = Array.from(bodyContainer.querySelectorAll<HTMLTableElement>('table'));
+    }
+
+    if (xmlTables.length === 0 || xmlTables.length !== domTables.length) return;
+
+    for (let tIdx = 0; tIdx < xmlTables.length; tIdx++) {
+      const xmlTbl = xmlTables[tIdx];
+      const domTbl = domTables[tIdx];
+      const tblPr = directChild(xmlTbl, 'tblPr');
+      const tblBorders = tblPr ? directChild(tblPr, 'tblBorders') : null;
+      if (!tblBorders) continue;
+
+      const topCss = ooxmlBorderToCss(directChild(tblBorders, 'top'));
+      const bottomCss = ooxmlBorderToCss(directChild(tblBorders, 'bottom'));
+      const leftCss = ooxmlBorderToCss(
+        directChild(tblBorders, 'left') ?? directChild(tblBorders, 'start')
+      );
+      const rightCss = ooxmlBorderToCss(
+        directChild(tblBorders, 'right') ?? directChild(tblBorders, 'end')
+      );
+      const insideHCss = ooxmlBorderToCss(directChild(tblBorders, 'insideH'));
+      const insideVCss = ooxmlBorderToCss(directChild(tblBorders, 'insideV'));
+
+      const xmlRows = directChildren(xmlTbl, 'tr');
+      const domRows = Array.from(domTbl.rows);
+      if (xmlRows.length !== domRows.length || domRows.length === 0) continue;
+
+      domTbl.style.borderCollapse = 'collapse';
+
+      for (let r = 0; r < domRows.length; r++) {
+        const xmlCells = directChildren(xmlRows[r], 'tc');
+        const domCells = Array.from(domRows[r].cells);
+        const isFirstRow = r === 0;
+        const isLastRow = r === domRows.length - 1;
+
+        for (let c = 0; c < domCells.length; c++) {
+          const td = domCells[c];
+          const isFirstCol = c === 0;
+          const isLastCol = c === domCells.length - 1;
+
+          // Apply table-level edge vs interior borders accurately
+          if (isFirstRow) {
+            if (topCss !== null) td.style.borderTop = topCss;
+          } else if (insideHCss !== null) {
+            td.style.borderTop = insideHCss;
+          }
+
+          if (isLastRow) {
+            if (bottomCss !== null) td.style.borderBottom = bottomCss;
+          } else if (insideHCss !== null) {
+            td.style.borderBottom = insideHCss;
+          }
+
+          if (isFirstCol) {
+            if (leftCss !== null) td.style.borderLeft = leftCss;
+          } else if (insideVCss !== null) {
+            td.style.borderLeft = insideVCss;
+          }
+
+          if (isLastCol) {
+            if (rightCss !== null) td.style.borderRight = rightCss;
+          } else if (insideVCss !== null) {
+            td.style.borderRight = insideVCss;
+          }
+
+          // Apply explicit cell-level <w:tcBorders> overrides (e.g. header row underline)
+          const xmlTc = xmlCells[c];
+          const tcPr = xmlTc ? directChild(xmlTc, 'tcPr') : null;
+          const tcBorders = tcPr ? directChild(tcPr, 'tcBorders') : null;
+          if (tcBorders) {
+            const cTop = ooxmlBorderToCss(directChild(tcBorders, 'top'));
+            const cBot = ooxmlBorderToCss(directChild(tcBorders, 'bottom'));
+            const cLeft = ooxmlBorderToCss(
+              directChild(tcBorders, 'left') ?? directChild(tcBorders, 'start')
+            );
+            const cRight = ooxmlBorderToCss(
+              directChild(tcBorders, 'right') ?? directChild(tcBorders, 'end')
+            );
+            if (cTop !== null) td.style.borderTop = cTop;
+            if (cBot !== null) td.style.borderBottom = cBot;
+            if (cLeft !== null) td.style.borderLeft = cLeft;
+            if (cRight !== null) td.style.borderRight = cRight;
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: keep docx-preview default table rendering
+  }
+}
+
 export async function renderDocxPageMode(
   buffer: ArrayBuffer,
   bodyContainer: HTMLElement,
@@ -52,7 +217,7 @@ export async function renderDocxPageMode(
   bodyContainer.innerHTML = '';
   styleContainer.innerHTML = '';
 
-  const copyForMath = buffer.slice(0);
+  const copyForEnhance = buffer.slice(0);
   await renderAsync(buffer, bodyContainer, styleContainer, {
     className: 'wv-docx',
     inWrapper: true,
@@ -71,7 +236,10 @@ export async function renderDocxPageMode(
     renderComments: false,
   });
 
-  await enhancePageModeMath(copyForMath, bodyContainer);
+  await Promise.all([
+    enhancePageModeMath(copyForEnhance.slice(0), bodyContainer),
+    enhancePageModeTables(copyForEnhance, bodyContainer),
+  ]);
 }
 
 const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
