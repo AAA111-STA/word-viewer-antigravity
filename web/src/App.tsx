@@ -5,7 +5,7 @@ import { MarkdownToDocxModal } from './components/MarkdownToDocxModal';
 import { SelectionActionBar, type SelectionAnchor } from './components/SelectionActionBar';
 import { SidePanel } from './components/SidePanel';
 import { TopBar, type ExportAction } from './components/TopBar';
-import { WelcomeDropzone } from './components/WelcomeDropzone';
+import { WelcomeDropzone, type QuickExportFormat } from './components/WelcomeDropzone';
 import { parseUploadedDocx } from './lib/client-docx-meta';
 import {
   applySearchHighlights,
@@ -747,6 +747,58 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleQuickExportFromHome = async (
+    filePath: string,
+    fileName: string,
+    format: QuickExportFormat
+  ) => {
+    const client = clientRef.current;
+    if (!client) return;
+    setIsExporting(true);
+    setExportedDocxPath(null);
+    setErrorMsg(null);
+    try {
+      if (format === 'review_docx' || format === 'review_md') {
+        const fmt = format === 'review_docx' ? 'docx' : 'md';
+        const res = await client.exportReviewReport({
+          filePath,
+          fileName,
+          format: fmt,
+        });
+        if (res.outputPath) {
+          if (fmt === 'docx') setExportedDocxPath(res.outputPath);
+          showToast(`已导出审阅报告：${res.outputPath}`);
+        }
+        return;
+      }
+
+      const res = await client.exportDocument({
+        filePath,
+        fileName,
+        format,
+      });
+      if (!res.ok) {
+        if (format === 'pdf' && res.fallback === 'print') {
+          showToast('未检测到本机 Office/LibreOffice，请打开文档后使用“打印另存 PDF”');
+          return;
+        }
+        throw new Error(res.error || '导出失败');
+      }
+      if (format === 'docx_copy' && res.outputPath) {
+        setExportedDocxPath(res.outputPath);
+        showToast(`已另存 .docx 副本：${res.outputPath}`);
+      } else if (format === 'md') {
+        showToast(`已导出 Markdown：${res.outputPath}`);
+      } else if (format === 'pdf') {
+        showToast(`已导出 PDF (${res.engine || 'Native'})：${res.outputPath}`);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleMarkdownToDocx = async (params: {
     markdown: string;
     title?: string;
@@ -896,10 +948,14 @@ export const App: React.FC = () => {
               recentFiles={recentFiles}
               workspaceFiles={workspaceFiles}
               canUseServer={connected && capabilities.serverTools}
+              isExporting={isExporting}
               onOpenPath={(p) => void loadLocalDocument(p)}
               onOpenBrowser={() => setBrowserOpen(true)}
               onTriggerUpload={() => fileInputRef.current?.click()}
               onOpenMdToDocx={() => setMdModalOpen(true)}
+              onQuickExportFile={(filePath, fileName, format) =>
+                void handleQuickExportFromHome(filePath, fileName, format)
+              }
             />
           ) : (
             <div

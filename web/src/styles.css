@@ -849,25 +849,61 @@ mark.wv-search-hit-active {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
-.wv-welcome-list button {
-  width: 100%;
+.wv-wl-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--wv-bg);
+  transition: border-color 0.14s ease;
+}
+
+.wv-wl-row:hover {
+  border-color: var(--wv-accent);
+}
+
+.wv-wl-main {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 7px 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--wv-bg);
+  border: none;
+  background: transparent;
   color: var(--wv-text);
   text-align: left;
   cursor: pointer;
 }
 
-.wv-welcome-list button:hover {
-  border-color: var(--wv-accent);
+.wv-wl-export-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wv-text-muted);
+  cursor: pointer;
+}
+
+.wv-wl-export-btn:hover:not(:disabled),
+.wv-wl-export-btn.is-active {
+  background: var(--wv-bg-sub);
+  border-color: var(--wv-border);
+  color: var(--wv-accent);
+}
+
+.wv-home-export-menu {
+  min-width: 224px;
 }
 
 .wv-wl-text {
