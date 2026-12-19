@@ -210,7 +210,9 @@ export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
 
       <div className="wv-welcome-columns">
         {recentFiles.length > 0 && (
-          <section className="wv-welcome-card">
+          <section
+            className={`wv-welcome-card ${activeMenuKey?.startsWith('recent:') ? 'has-open-menu' : ''}`}
+          >
             <h2>
               <Clock size={15} />
               <span>最近打开</span>
@@ -218,8 +220,9 @@ export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
             <ul className="wv-welcome-list">
               {recentFiles.slice(0, 8).map((f) => {
                 const menuKey = `recent:${f.filePath}`;
+                const isOpen = activeMenuKey === menuKey;
                 return (
-                  <li key={f.filePath} className="wv-wl-row">
+                  <li key={f.filePath} className={`wv-wl-row ${isOpen ? 'has-open-menu' : ''}`}>
                     <button
                       type="button"
                       className="wv-wl-main"
@@ -258,7 +261,9 @@ export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
         )}
 
         {workspaceFiles.length > 0 && (
-          <section className="wv-welcome-card">
+          <section
+            className={`wv-welcome-card ${activeMenuKey?.startsWith('ws:') ? 'has-open-menu' : ''}`}
+          >
             <h2>
               <FolderSearch size={15} />
               <span>当前工作区中的 Word 文档</span>
@@ -266,8 +271,9 @@ export const WelcomeDropzone: React.FC<WelcomeDropzoneProps> = ({
             <ul className="wv-welcome-list">
               {workspaceFiles.slice(0, 12).map((f) => {
                 const menuKey = `ws:${f.path}`;
+                const isOpen = activeMenuKey === menuKey;
                 return (
-                  <li key={f.path} className="wv-wl-row">
+                  <li key={f.path} className={`wv-wl-row ${isOpen ? 'has-open-menu' : ''}`}>
                     <button
                       type="button"
                       className="wv-wl-main"

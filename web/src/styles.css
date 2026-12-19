@@ -1,5 +1,6 @@
 :root {
   --wv-bg: var(--color-background-primary, var(--background, #ffffff));
+  --wv-surface-solid: #ffffff;
   --wv-bg-sub: var(--color-background-secondary, var(--card, var(--muted, #f5f6f8)));
   --wv-bg-elevated: var(--color-background-tertiary, var(--secondary, #eceef2));
   --wv-text: var(--color-text-primary, var(--foreground, #1f2328));
@@ -15,6 +16,7 @@
 
 :root[data-theme='dark'] {
   --wv-bg: var(--color-background-primary, var(--background, #181a1f));
+  --wv-surface-solid: #1e222a;
   --wv-bg-sub: var(--color-background-secondary, var(--card, #20232a));
   --wv-bg-elevated: var(--color-background-tertiary, var(--secondary, #2a2e37));
   --wv-text: var(--color-text-primary, var(--foreground, #e6edf3));
@@ -57,6 +59,8 @@ body,
 
 /* Topbar */
 .wv-topbar {
+  position: relative;
+  z-index: 40;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -733,6 +737,8 @@ mark.wv-search-hit-active {
 }
 
 .wv-welcome-hero {
+  position: relative;
+  z-index: 25;
   width: 100%;
   max-width: 640px;
   text-align: center;
@@ -821,6 +827,8 @@ mark.wv-search-hit-active {
 }
 
 .wv-welcome-columns {
+  position: relative;
+  z-index: 10;
   width: 100%;
   max-width: 760px;
   display: grid;
@@ -829,10 +837,16 @@ mark.wv-search-hit-active {
 }
 
 .wv-welcome-card {
+  position: relative;
+  z-index: 1;
   border: 1px solid var(--wv-border);
   border-radius: 10px;
   padding: 12px;
   background: var(--wv-bg-sub);
+}
+
+.wv-welcome-card.has-open-menu {
+  z-index: 35;
 }
 
 .wv-welcome-card h2 {
@@ -853,6 +867,8 @@ mark.wv-search-hit-active {
 }
 
 .wv-wl-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -860,6 +876,10 @@ mark.wv-search-hit-active {
   border: 1px solid transparent;
   background: var(--wv-bg);
   transition: border-color 0.14s ease;
+}
+
+.wv-wl-row.has-open-menu {
+  z-index: 45;
 }
 
 .wv-wl-row:hover {
@@ -938,7 +958,7 @@ mark.wv-search-hit-active {
   padding: 5px 6px;
   border-radius: 999px;
   border: 1px solid var(--wv-border);
-  background: var(--wv-bg);
+  background: var(--wv-surface-solid);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
   white-space: nowrap;
   max-width: calc(100% - 20px);
@@ -1107,13 +1127,13 @@ mark.wv-search-hit-active {
   position: fixed;
   top: 56px;
   right: 16px;
-  z-index: 40;
+  z-index: 80;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
   border-radius: 8px;
-  background: var(--wv-bg);
+  background: var(--wv-surface-solid);
   border: 1px solid var(--wv-border);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
   font-size: 12px;
@@ -1166,7 +1186,7 @@ mark.wv-search-hit-active {
   flex-direction: column;
   border-radius: 12px;
   border: 1px solid var(--wv-border);
-  background: var(--wv-bg);
+  background: var(--wv-surface-solid);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.24);
   overflow: hidden;
 }
@@ -1324,13 +1344,13 @@ mark.wv-search-hit-active {
   position: absolute;
   top: calc(100% + 5px);
   right: 0;
-  z-index: 45;
+  z-index: 120;
   min-width: 248px;
   padding: 6px;
   border-radius: 10px;
   border: 1px solid var(--wv-border);
-  background: var(--wv-bg);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  background: var(--wv-surface-solid);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
   display: flex;
   flex-direction: column;
   gap: 2px;
