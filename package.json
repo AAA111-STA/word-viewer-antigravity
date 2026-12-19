@@ -1,0 +1,21 @@
+{
+  "name": "word-viewer-antigravity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production Antigravity Plugin + MCP App for viewing Word (.docx) documents with live reload and AI integration.",
+  "type": "module",
+  "scripts": {
+    "build:web": "npm --prefix web run build && npm --prefix web run build:sidecar",
+    "build:server": "node scripts/build-server.mjs",
+    "build": "npm run build:web && npm run build:server",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",
+    "test": "node --test server/test/*.test.mjs",
+    "install:local": "npm run build && node scripts/install-local.mjs",
+    "package": "npm run build && node scripts/package-release.mjs",
+    "dev:web": "npm --prefix web run dev"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.1",
+    "typescript": "^5.8.2"
+  }
+}

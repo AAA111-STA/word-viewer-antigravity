@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="wv-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <!-- Document card with ~12% outer margin -->
+  <path d="M26 16 H78 L102 40 V106 C102 110.4 98.4 114 94 114 H26 C21.6 114 18 110.4 18 106 V24 C18 19.6 21.6 16 26 16 Z" fill="url(#wv-grad)"/>
+  <!-- Folded corner -->
+  <path d="M78 16 V34 C78 37.3 80.7 40 84 40 H102 L78 16 Z" fill="#93C5FD"/>
+  <!-- Crisp W mark -->
+  <path d="M35 56 L44.5 92 H52 L60 66 L68 92 H75.5 L85 56 H76.5 L71 79 L63.5 56 H56.5 L49 79 L43.5 56 H35 Z" fill="#FFFFFF"/>
+  <!-- Live preview accent dot -->
+  <circle cx="96" cy="96" r="14" fill="#10B981" stroke="#FFFFFF" stroke-width="4"/>
+</svg>

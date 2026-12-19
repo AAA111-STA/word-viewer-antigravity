@@ -1,0 +1,9 @@
+node_modules/
+plugin/dist/
+plugin/sidecars/viewer/server.mjs
+plugin/sidecars/viewer/public/
+web/dist/
+web/dist-sidecar/
+release/
+.DS_Store
+*.log
