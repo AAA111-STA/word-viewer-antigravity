@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { ExportDialogModal, type PendingExportRequest } from './components/ExportDialogModal';
 import { FileBrowserModal } from './components/FileBrowserModal';
 import { MarkdownToDocxModal } from './components/MarkdownToDocxModal';
 import { SelectionActionBar, type SelectionAnchor } from './components/SelectionActionBar';
@@ -54,6 +55,12 @@ export const App: React.FC = () => {
   const [liveWatch, setLiveWatch] = useState(true);
   const [showSidePanel, setShowSidePanel] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [folderPickerState, setFolderPickerState] = useState<{
+    open: boolean;
+    initialDir?: string;
+    onPicked?: (folder: string) => void;
+  }>({ open: false });
+  const [pendingExport, setPendingExport] = useState<PendingExportRequest | null>(null);
   const [mdModalOpen, setMdModalOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportedDocxPath, setExportedDocxPath] = useState<string | null>(null);
@@ -669,77 +676,132 @@ export const App: React.FC = () => {
 </html>`;
   };
 
-  const handleExport = async (action: ExportAction) => {
-    if (!doc) return;
+  const openExportDialog = (
+    action: ExportAction,
+    source: { filePath?: string; fileName: string; isUploaded: boolean }
+  ) => {
     if (action === 'print_pdf') {
       window.print();
       return;
     }
+    const stem = source.fileName.replace(/\.docx$/i, '');
+    const defaultDir =
+      source.filePath && !source.filePath.startsWith('[')
+        ? source.filePath.replace(/[\\/][^\\/]*$/, '')
+        : '';
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
 
+    const metaMap: Record<
+      Exclude<ExportAction, 'print_pdf'>,
+      { ext: string; defaultFileName: string; label: string }
+    > = {
+      pdf: { ext: '.pdf', defaultFileName: `${stem}.pdf`, label: '导出为 PDF' },
+      docx_copy: {
+        ext: '.docx',
+        defaultFileName: `${stem}_${stamp}.docx`,
+        label: '另存为 .docx 副本',
+      },
+      md: { ext: '.md', defaultFileName: `${stem}.md`, label: '导出为 Markdown' },
+      html: { ext: '.html', defaultFileName: `${stem}.html`, label: '导出为独立离线 HTML' },
+      review_docx: {
+        ext: '.docx',
+        defaultFileName: `${stem}_审阅报告.docx`,
+        label: '导出审阅报告 (Word)',
+      },
+      review_md: {
+        ext: '.md',
+        defaultFileName: `${stem}_审阅报告.md`,
+        label: '导出审阅报告 (Markdown)',
+      },
+    };
+    const m = metaMap[action];
+    setPendingExport({
+      action,
+      filePath: source.filePath,
+      fileName: source.fileName,
+      isUploaded: source.isUploaded,
+      defaultDir,
+      defaultFileName: m.defaultFileName,
+      ext: m.ext,
+      label: m.label,
+    });
+  };
+
+  const executeConfirmedExport = async (
+    req: PendingExportRequest,
+    outputPath: string
+  ) => {
     const client = clientRef.current;
     if (!client) return;
 
     setIsExporting(true);
     setExportedDocxPath(null);
+    setErrorMsg(null);
     try {
-      const isUploaded = doc.source === 'uploaded';
       const uploadedBase64 =
-        isUploaded && activeBufferRef.current
+        req.isUploaded && activeBufferRef.current
           ? bufferToBase64(activeBufferRef.current)
           : undefined;
 
-      if (action === 'review_docx' || action === 'review_md') {
-        const fmt = action === 'review_docx' ? 'docx' : 'md';
+      if (req.action === 'review_docx' || req.action === 'review_md') {
+        const fmt = req.action === 'review_docx' ? 'docx' : 'md';
         const res = await client.exportReviewReport({
-          filePath: isUploaded ? undefined : doc.filePath,
-          fileName: doc.fileName,
+          filePath: req.isUploaded ? undefined : req.filePath,
+          fileName: req.fileName,
           uploadedBase64,
           format: fmt,
+          outputPath,
         });
         if (res.outputPath) {
           if (fmt === 'docx') setExportedDocxPath(res.outputPath);
           showToast(`已导出审阅报告：${res.outputPath}`);
         }
+        setPendingExport(null);
         return;
       }
 
-      if (action === 'html') {
-        const htmlContent = buildStandaloneHtml(doc.fileName);
+      if (req.action === 'html') {
+        const htmlContent = buildStandaloneHtml(req.fileName);
         const res = await client.exportDocument({
-          filePath: isUploaded ? undefined : doc.filePath,
-          fileName: doc.fileName,
+          filePath: req.isUploaded ? undefined : req.filePath,
+          fileName: req.fileName,
           htmlContent,
           format: 'html',
+          outputPath,
         });
         if (!res.ok) throw new Error(res.error || 'HTML 导出失败');
         showToast(`已导出离线 HTML：${res.outputPath}`);
+        setPendingExport(null);
         return;
       }
 
       const res = await client.exportDocument({
-        filePath: isUploaded ? undefined : doc.filePath,
-        fileName: doc.fileName,
+        filePath: req.isUploaded ? undefined : req.filePath,
+        fileName: req.fileName,
         uploadedBase64,
-        format: action,
+        format: req.action,
+        outputPath,
       });
 
       if (!res.ok) {
-        if (action === 'pdf' && res.fallback === 'print') {
+        if (req.action === 'pdf' && res.fallback === 'print') {
+          setPendingExport(null);
           showToast('未检测到本机 Office/LibreOffice，已自动调起打印另存 PDF');
-          window.setTimeout(() => window.print(), 250);
+          if (doc) window.setTimeout(() => window.print(), 250);
           return;
         }
         throw new Error(res.error || '导出失败');
       }
 
-      if (action === 'docx_copy' && res.outputPath) {
+      if (req.action === 'docx_copy' && res.outputPath) {
         setExportedDocxPath(res.outputPath);
         showToast(`已另存 .docx 副本：${res.outputPath}`);
-      } else if (action === 'md') {
+      } else if (req.action === 'md') {
         showToast(`已导出 Markdown：${res.outputPath}`);
-      } else if (action === 'pdf') {
+      } else if (req.action === 'pdf') {
         showToast(`已导出 PDF (${res.engine || 'Native'})：${res.outputPath}`);
       }
+      setPendingExport(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -747,56 +809,25 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleQuickExportFromHome = async (
+  const handleExport = (action: ExportAction) => {
+    if (!doc) return;
+    openExportDialog(action, {
+      filePath: doc.filePath,
+      fileName: doc.fileName,
+      isUploaded: doc.source === 'uploaded',
+    });
+  };
+
+  const handleQuickExportFromHome = (
     filePath: string,
     fileName: string,
     format: QuickExportFormat
   ) => {
-    const client = clientRef.current;
-    if (!client) return;
-    setIsExporting(true);
-    setExportedDocxPath(null);
-    setErrorMsg(null);
-    try {
-      if (format === 'review_docx' || format === 'review_md') {
-        const fmt = format === 'review_docx' ? 'docx' : 'md';
-        const res = await client.exportReviewReport({
-          filePath,
-          fileName,
-          format: fmt,
-        });
-        if (res.outputPath) {
-          if (fmt === 'docx') setExportedDocxPath(res.outputPath);
-          showToast(`已导出审阅报告：${res.outputPath}`);
-        }
-        return;
-      }
-
-      const res = await client.exportDocument({
-        filePath,
-        fileName,
-        format,
-      });
-      if (!res.ok) {
-        if (format === 'pdf' && res.fallback === 'print') {
-          showToast('未检测到本机 Office/LibreOffice，请打开文档后使用“打印另存 PDF”');
-          return;
-        }
-        throw new Error(res.error || '导出失败');
-      }
-      if (format === 'docx_copy' && res.outputPath) {
-        setExportedDocxPath(res.outputPath);
-        showToast(`已另存 .docx 副本：${res.outputPath}`);
-      } else if (format === 'md') {
-        showToast(`已导出 Markdown：${res.outputPath}`);
-      } else if (format === 'pdf') {
-        showToast(`已导出 PDF (${res.engine || 'Native'})：${res.outputPath}`);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsExporting(false);
-    }
+    openExportDialog(format, {
+      filePath,
+      fileName,
+      isUploaded: false,
+    });
   };
 
   const handleMarkdownToDocx = async (params: {
@@ -1065,6 +1096,7 @@ export const App: React.FC = () => {
 
       <FileBrowserModal
         open={browserOpen}
+        mode="file"
         onClose={() => setBrowserOpen(false)}
         onSelectFile={(p) => void loadLocalDocument(p)}
         onBrowse={(dir) => {
@@ -1074,10 +1106,50 @@ export const App: React.FC = () => {
           return clientRef.current.browseDirectory(dir);
         }}
       />
+
+      <ExportDialogModal
+        request={pendingExport}
+        busy={isExporting}
+        onClose={() => setPendingExport(null)}
+        onPickFolder={(currentDir, onPicked) =>
+          setFolderPickerState({ open: true, initialDir: currentDir, onPicked })
+        }
+        onConfirm={(outputPath) => {
+          if (!pendingExport) return Promise.resolve();
+          return executeConfirmedExport(pendingExport, outputPath);
+        }}
+      />
+
       <MarkdownToDocxModal
         open={mdModalOpen}
         onClose={() => setMdModalOpen(false)}
+        onPickFolder={(currentDir, onPicked) =>
+          setFolderPickerState({ open: true, initialDir: currentDir, onPicked })
+        }
         onSubmit={handleMarkdownToDocx}
+      />
+
+      <FileBrowserModal
+        open={folderPickerState.open}
+        mode="folder"
+        initialDir={folderPickerState.initialDir}
+        onClose={() => setFolderPickerState({ open: false })}
+        onSelectFolder={(folder) => {
+          folderPickerState.onPicked?.(folder);
+          setFolderPickerState({ open: false });
+        }}
+        onBrowse={(dir) => {
+          if (!clientRef.current) {
+            return Promise.reject(new Error('MCP server unavailable'));
+          }
+          return clientRef.current.browseDirectory(dir);
+        }}
+        onCreateFolder={(parentDir, folderName) => {
+          if (!clientRef.current) {
+            return Promise.reject(new Error('MCP server unavailable'));
+          }
+          return clientRef.current.createDirectory(parentDir, folderName);
+        }}
       />
     </div>
   );

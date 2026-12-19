@@ -743,6 +743,46 @@ server.registerTool(
 );
 
 server.registerTool(
+  'app_create_directory',
+  {
+    title: 'App: Create Local Directory',
+    description: 'Create a new folder inside a local directory for saving exported files.',
+    inputSchema: {
+      parentDir: z.string(),
+      folderName: z.string().min(1),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ parentDir, folderName }) => {
+    try {
+      const safeName = folderName.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+      if (!safeName || safeName === '.' || safeName === '..') {
+        throw new Error('无效的文件夹名称');
+      }
+      const base = normalizeDocxPath(parentDir);
+      const targetDir = path.join(base, safeName);
+      await fs.mkdir(targetDir, { recursive: true });
+      return {
+        content: [{ type: 'text', text: `Created directory ${targetDir}` }],
+        structuredContent: {
+          ok: true,
+          createdPath: targetDir,
+        },
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+        structuredContent: {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      };
+    }
+  }
+);
+
+server.registerTool(
   'app_list_home',
   {
     title: 'App: List Home Files',

@@ -1413,9 +1413,78 @@ mark.wv-search-hit-active {
   cursor: pointer;
 }
 
-/* Markdown to Word Modal */
+/* Markdown to Word & Export Dialog Modals */
 .wv-modal-lg {
   max-width: 720px;
+}
+
+.wv-modal-sm {
+  max-width: 540px;
+}
+
+.wv-input-with-btn {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.wv-input-with-btn input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wv-export-preview-path {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--wv-bg-sub);
+  border: 1px solid var(--wv-border-sub);
+  font-size: 11px;
+  color: var(--wv-text-sub);
+  word-break: break-all;
+}
+
+.wv-export-preview-path code {
+  color: var(--wv-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.wv-newfolder-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--wv-bg-sub);
+  border-bottom: 1px solid var(--wv-border-sub);
+  color: var(--wv-accent);
+}
+
+.wv-newfolder-bar input {
+  flex: 1 1 auto;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--wv-accent);
+  background: var(--wv-surface-solid);
+  color: var(--wv-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.wv-browser-footer {
+  padding: 10px 12px;
+  border-top: 1px solid var(--wv-border);
+  background: var(--wv-bg-sub);
+  align-items: center;
+}
+
+.wv-browser-selected {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--wv-text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wv-md-form {

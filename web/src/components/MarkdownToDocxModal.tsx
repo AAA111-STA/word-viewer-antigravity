@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { FilePlus2, X, Sparkles } from 'lucide-react';
+import { FilePlus2, FolderOpen, X, Sparkles } from 'lucide-react';
 
 interface MarkdownToDocxModalProps {
   open: boolean;
   onClose: () => void;
+  onPickFolder?: (currentDir: string, onPicked: (folder: string) => void) => void;
   onSubmit: (params: {
     markdown: string;
     title?: string;
@@ -33,6 +34,7 @@ $$
 export const MarkdownToDocxModal: React.FC<MarkdownToDocxModalProps> = ({
   open,
   onClose,
+  onPickFolder,
   onSubmit,
 }) => {
   const [title, setTitle] = useState('');
@@ -106,15 +108,36 @@ export const MarkdownToDocxModal: React.FC<MarkdownToDocxModalProps> = ({
             </label>
           </div>
 
-          <label className="wv-field">
-            <span>保存路径（可选，留空默认存到工作区或“文档”目录）</span>
-            <input
-              type="text"
-              value={outputPath}
-              onChange={(e) => setOutputPath(e.target.value)}
-              placeholder="如 F:\Project\report.docx"
-            />
-          </label>
+          <div className="wv-field">
+            <span>保存路径（可选，留空默认存到工作区或“文档”目录，支持新建文件夹）</span>
+            <div className="wv-input-with-btn">
+              <input
+                type="text"
+                value={outputPath}
+                onChange={(e) => setOutputPath(e.target.value)}
+                placeholder="如 F:\Project\report.docx"
+              />
+              {onPickFolder && (
+                <button
+                  type="button"
+                  className="wv-btn"
+                  onClick={() => {
+                    const curDir = outputPath.includes('\\') || outputPath.includes('/')
+                      ? outputPath.replace(/[\\/][^\\/]*$/, '')
+                      : '';
+                    onPickFolder(curDir, (pickedDir) => {
+                      const sep = pickedDir.includes('\\') || /^[A-Za-z]:/.test(pickedDir) ? '\\' : '/';
+                      const base = (title.trim() || '新建文档').replace(/[<>:"/\\|?*]/g, '_');
+                      setOutputPath(`${pickedDir.replace(/[\\/]+$/, '')}${sep}${base}.docx`);
+                    });
+                  }}
+                >
+                  <FolderOpen size={14} />
+                  <span>选文件夹</span>
+                </button>
+              )}
+            </div>
+          </div>
 
           <div className="wv-field wv-field-grow">
             <div className="wv-field-head">

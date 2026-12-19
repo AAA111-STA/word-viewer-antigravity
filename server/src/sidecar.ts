@@ -481,6 +481,29 @@ app.api(
 );
 
 app.api(
+  '/api/mkdir',
+  (data: Record<string, string>) => {
+    try {
+      const parentDir = String(data?.parentDir ?? '').trim();
+      const rawName = String(data?.folderName ?? '').trim();
+      const safeName = rawName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+      if (!parentDir || parentDir === '__ROOT__') {
+        throw new Error('请先进入具体盘符或文件夹再新建子文件夹');
+      }
+      if (!safeName || safeName === '.' || safeName === '..') {
+        throw new Error('无效的文件夹名称');
+      }
+      const targetDir = path.join(normalizePath(parentDir), safeName);
+      fs.mkdirSync(targetDir, { recursive: true });
+      return { ok: true, createdPath: targetDir };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  'POST'
+);
+
+app.api(
   '/api/prefs',
   (data: Record<string, string>) => {
     const state = readStateSync();

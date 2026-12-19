@@ -417,6 +417,20 @@ export class WordViewerMcpClient {
     return this.callTool('app_browse_directory', dirPath ? { dirPath } : {});
   }
 
+  async createDirectory(
+    parentDir: string,
+    folderName: string
+  ): Promise<{ ok: boolean; createdPath: string }> {
+    if (this.isSidecar) {
+      return this.fetchSidecarJson('/api/mkdir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parentDir, folderName }),
+      });
+    }
+    return this.callTool('app_create_directory', { parentDir, folderName });
+  }
+
   async savePreferences(patch: Partial<ViewerPreferences>): Promise<{
     preferences: ViewerPreferences;
   }> {
